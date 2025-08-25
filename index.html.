@@ -1,0 +1,256 @@
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Malla Académica Interactiva</title>
+  <style>
+    :root { --bg:#f7f7fb; --fg:#111; --muted:#555; --card:#fff; --line:#e6e6f0; --ok:#16a34a; --warn:#d97706; --bad:#dc2626; --brand:#3b82f6; }
+    html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Inter,Arial,sans-serif}
+    .container{max-width:1000px;margin:0 auto;padding:24px}
+    h1{font-size:28px;margin:0 0 6px}
+    .muted{color:var(--muted)}
+    .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0 16px}
+    .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;font-size:14px}
+    .btn{border:1px solid var(--line);background:var(--card);padding:10px 12px;border-radius:12px;cursor:pointer}
+    .btn:hover{border-color:#c9c9d9}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+    .card h3{font-size:16px;margin:0;padding:12px 14px;border-bottom:1px solid var(--line);background:#fafafe}
+    .list{padding:10px}
+    .row{display:flex;gap:8px;align-items:start;border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:8px 0;background:#fff}
+    .row.disabled{opacity:.6}
+    .row strong{display:block}
+    .badge{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:2px 8px;font-size:12px}
+    .hint{font-size:12px;color:var(--muted);margin-top:2px}
+    .warn{color:var(--warn)}
+    .ok{color:var(--ok)}
+    .progress{height:10px;background:#ececff;border-radius:999px;overflow:hidden}
+    .bar{height:100%;background:var(--brand);width:0}
+    details{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}
+    textarea{width:100%;min-height:200px;font-family:ui-monospace,Consolas,monospace;font-size:13px;padding:10px;border-radius:12px;border:1px solid var(--line)}
+    .small{font-size:12px}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Malla Académica Interactiva</h1>
+    <div class="muted">Marca (✔) lo que ya cursaste. Tu progreso se guarda automáticamente en este navegador.</div>
+
+    <div class="toolbar">
+      <div id="statCredits" class="stat">Créditos: 0 / 0</div>
+      <div id="statCourses" class="stat">Materias: 0 / 0</div>
+      <button id="btnReset" class="btn">Reiniciar progreso</button>
+      <button id="btnExportPlan" class="btn">Descargar progreso</button>
+      <button id="btnExportCourses" class="btn">Descargar materias</button>
+    </div>
+
+    <div class="progress" title="Progreso de créditos">
+      <div id="progressBar" class="bar"></div>
+    </div>
+
+    <div id="app" class="grid" style="margin-top:16px"></div>
+
+    <details style="margin-top:18px">
+      <summary><strong>Editar materias (JSON) – Avanzado</strong></summary>
+      <p class="small">Pega tu malla aquí. Luego presiona <em>Cargar materias</em>. Campos: <code>id</code>, <code>nombre</code>, <code>creditos</code>, <code>semestre</code>, <code>prereqs</code> (IDs), <code>coreqs</code> (IDs).</p>
+      <textarea id="editor"></textarea>
+      <div class="toolbar">
+        <button id="btnLoad" class="btn">Cargar materias</button>
+        <button id="btnRestoreDemo" class="btn">Restaurar ejemplo</button>
+      </div>
+    </details>
+  </div>
+
+  <script>
+    // ===== 1) Datos de ejemplo (puedes borrarlos y pegar los tuyos) =====
+    const DEMO = [
+      { id: "BIO110", nombre: "Biología Celular", creditos: 3, semestre: 1, prereqs: [], coreqs: [] },
+      { id: "QUI101", nombre: "Química General", creditos: 3, semestre: 1, prereqs: [], coreqs: [] },
+      { id: "MAT101", nombre: "Cálculo I", creditos: 4, semestre: 1, prereqs: [], coreqs: [] },
+
+      { id: "ANA201", nombre: "Anatomía Humana", creditos: 5, semestre: 2, prereqs: ["BIO110"], coreqs: [] },
+      { id: "FIS201", nombre: "Fisiología", creditos: 4, semestre: 2, prereqs: ["BIO110"], coreqs: [] },
+      { id: "QUI201", nombre: "Química Orgánica", creditos: 3, semestre: 2, prereqs: ["QUI101"], coreqs: [] },
+
+      { id: "MIC301", nombre: "Microbiología", creditos: 4, semestre: 3, prereqs: ["QUI201","BIO110"], coreqs: [] },
+      { id: "FAR301", nombre: "Farmacología", creditos: 4, semestre: 3, prereqs: ["QUI201","FIS201"], coreqs: [] },
+      { id: "PAT301", nombre: "Patología General", creditos: 4, semestre: 3, prereqs: ["ANA201","FIS201"], coreqs: [] },
+
+      { id: "NEU401", nombre: "Neurociencias", creditos: 4, semestre: 4, prereqs: ["FIS201"], coreqs: [] },
+      { id: "CLI501", nombre: "Clínica I", creditos: 6, semestre: 5, prereqs: ["FAR301","MIC301"], coreqs: [] },
+      { id: "CLI502", nombre: "Clínica II", creditos: 6, semestre: 6, prereqs: ["CLI501"], coreqs: ["NEU401"] }
+    ];
+
+    // ===== 2) Helpers de guardado =====
+    const keyCourses = "malla.courses";
+    const keyDone = "malla.done";
+
+    function loadCourses(){
+      try{ const s = localStorage.getItem(keyCourses); return s ? JSON.parse(s) : DEMO.slice(); }catch(e){ return DEMO.slice(); }
+    }
+    function saveCourses(list){ localStorage.setItem(keyCourses, JSON.stringify(list)); }
+
+    function loadDone(){
+      try{ const s = localStorage.getItem(keyDone); return new Set(s ? JSON.parse(s) : []); }catch(e){ return new Set(); }
+    }
+    function saveDone(set){ localStorage.setItem(keyDone, JSON.stringify([...set])); }
+
+    function groupBySemester(list){
+      const map = new Map();
+      for(const c of list){
+        const k = Number(c.semestre)||0; if(!map.has(k)) map.set(k, []); map.get(k).push(c);
+      }
+      return [...map.entries()].sort((a,b)=>a[0]-b[0]);
+    }
+
+    function prereqsOk(course, done){ return (course.prereqs||[]).every(id => done.has(id)); }
+    function coreqsPending(course, done){ return (course.coreqs||[]).filter(id => !done.has(id)); }
+
+    // ===== 3) Render =====
+    let COURSES = loadCourses();
+    let DONE = loadDone();
+
+    const app = document.getElementById('app');
+    const statCredits = document.getElementById('statCredits');
+    const statCourses = document.getElementById('statCourses');
+    const progressBar = document.getElementById('progressBar');
+    const editor = document.getElementById('editor');
+
+    function calcTotals(){
+      const totalCred = COURSES.reduce((a,c)=>a+(Number(c.creditos)||0),0);
+      const doneCred = COURSES.filter(c=>DONE.has(c.id)).reduce((a,c)=>a+(Number(c.creditos)||0),0);
+      const totalMat = COURSES.length;
+      const doneMat = COURSES.filter(c=>DONE.has(c.id)).length;
+      return { totalCred, doneCred, totalMat, doneMat };
+    }
+
+    function render(){
+      // Limpio checkeos de materias inexistentes
+      DONE = new Set([...DONE].filter(id => COURSES.some(c=>c.id===id)));
+      saveDone(DONE);
+
+      // Stats
+      const { totalCred, doneCred, totalMat, doneMat } = calcTotals();
+      statCredits.textContent = `Créditos: ${doneCred} / ${totalCred}`;
+      statCourses.textContent = `Materias: ${doneMat} / ${totalMat}`;
+      progressBar.style.width = totalCred? `${(doneCred/totalCred)*100}%` : '0%';
+
+      // Semestres
+      app.innerHTML = '';
+      for(const [sem, items] of groupBySemester(COURSES)){
+        const card = document.createElement('div');
+        card.className = 'card';
+        const head = document.createElement('h3');
+        const semCred = items.reduce((a,c)=>a+(Number(c.creditos)||0),0);
+        head.textContent = `Semestre ${sem} · Créditos: ${semCred}`;
+        card.appendChild(head);
+        const list = document.createElement('div');
+        list.className = 'list';
+
+        for(const c of items){
+          const okPre = prereqsOk(c, DONE);
+          const pendingCo = coreqsPending(c, DONE);
+          const row = document.createElement('label');
+          row.className = 'row' + (okPre? '' : ' disabled');
+
+          const chk = document.createElement('input');
+          chk.type = 'checkbox';
+          chk.checked = DONE.has(c.id);
+          chk.disabled = !okPre; // Bloquea si no cumple prerequisitos
+          chk.addEventListener('change', () => {
+            if(chk.checked){
+              // Aviso si faltan correquisitos
+              if(pendingCo.length){
+                alert(`Recuerda marcar también su(s) correquisito(s): ${pendingCo.join(', ')}`);
+              }
+              DONE.add(c.id);
+            } else {
+              DONE.delete(c.id);
+            }
+            saveDone(DONE);
+            render();
+          });
+
+          const box = document.createElement('div');
+          box.style.flex = '1';
+          const title = document.createElement('div');
+          title.innerHTML = `<strong>${c.id} · ${c.nombre}</strong> <span class="badge">${c.creditos} cr</span>`;
+          const hint = document.createElement('div');
+          const pre = (c.prereqs||[]).length? `Pre: ${c.prereqs.join(', ')}` : 'Pre: —';
+          const co = (c.coreqs||[]).length? `Co: ${c.coreqs.join(', ')}` : 'Co: —';
+          let msg = `${pre} · ${co}`;
+          if(!okPre){ msg += ` · <span class="warn">(Debes completar los prerequisitos)</span>`; }
+          else if(pendingCo.length){ msg += ` · <span class="warn">(Recuerda cursar junto a: ${pendingCo.join(', ')})</span>`; }
+          else { msg += ` · <span class="ok">Listo para cursar</span>`; }
+          hint.className = 'hint';
+          hint.innerHTML = msg;
+
+          box.appendChild(title);
+          box.appendChild(hint);
+          row.appendChild(chk);
+          row.appendChild(box);
+          list.appendChild(row);
+        }
+
+        card.appendChild(list);
+        app.appendChild(card);
+      }
+
+      // Editor JSON
+      editor.value = JSON.stringify(COURSES, null, 2);
+    }
+
+    // ===== 4) Botones =====
+    document.getElementById('btnReset').addEventListener('click', () => {
+      if(confirm('¿Borrar todas las materias marcadas?')){
+        DONE.clear();
+        saveDone(DONE);
+        render();
+      }
+    });
+
+    document.getElementById('btnExportPlan').addEventListener('click', () => {
+      const data = { done:[...DONE], date:new Date().toISOString() };
+      const blob = new Blob([JSON.stringify(data,null,2)], { type:'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'progreso.json'; a.click();
+    });
+
+    document.getElementById('btnExportCourses').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(COURSES,null,2)], { type:'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'materias.json'; a.click();
+    });
+
+    document.getElementById('btnLoad').addEventListener('click', () => {
+      try{
+        const list = JSON.parse(editor.value);
+        if(!Array.isArray(list)) throw new Error('El JSON debe ser una lista []');
+        // saneo mínimo
+        const clean = list.map(x=>({
+          id: String(x.id).trim(),
+          nombre: String(x.nombre).trim(),
+          creditos: Number(x.creditos)||0,
+          semestre: Number(x.semestre)||1,
+          prereqs: Array.isArray(x.prereqs)? x.prereqs.map(String) : [],
+          coreqs: Array.isArray(x.coreqs)? x.coreqs.map(String) : [],
+        }));
+        COURSES = clean;
+        saveCourses(COURSES);
+        render();
+        alert('Materias cargadas 👍');
+      }catch(e){ alert('JSON inválido. Revisa comas, llaves y comillas.'); }
+    });
+
+    document.getElementById('btnRestoreDemo').addEventListener('click', () => {
+      if(confirm('¿Reemplazar por el ejemplo?')){
+        COURSES = DEMO.slice();
+        saveCourses(COURSES);
+        render();
+      }
+    });
+
+    // ===== 5) Inicio =====
+    render();
+  </script>
+</body>
+</html>
+```
